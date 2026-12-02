@@ -288,8 +288,10 @@ class RutasViewModel(application: Application) : AndroidViewModel(application) {
                     db.participantesDao().deleteAllAgrupaciones()
                     db.participantesDao().insertAgrupaciones(cloudData)
                     Log.d("RutasViewModel", "Agrupaciones actualizadas desde la nube: ${cloudData.size}")
+                } else if (db.participantesDao().getAgrupaciones().isEmpty()) {
+                    db.participantesDao().insertAgrupaciones(AgrupacionEntity.SEED_AGRUPACIONES)
                 }
-                val currentAgru = _senderistaUiState.value.senderista?.idAgrupacion?.takeIf { it.isNotBlank() && it != "@&" } ?: "MH"
+                val currentAgru = _senderistaUiState.value.senderista?.idAgrupacion?.takeIf { it.isNotBlank() && it != "@&" }
                 syncAgrupacionLogo(currentAgru, force = false)
             } catch (e: Exception) {
                 Log.e("RutasViewModel", "Error sincronizando agrupaciones con la nube: ${e.message}")
@@ -433,7 +435,7 @@ class RutasViewModel(application: Application) : AndroidViewModel(application) {
                 _senderistaUiState.value = SenderistaUiState(isLoaded = true, senderista = senderista)
                 _senderistaLoaded.value = true
                 if (senderista != null) {
-                    val agru = senderista.idAgrupacion?.takeIf { it.isNotBlank() && it != "@&" } ?: "MH"
+                    val agru = senderista.idAgrupacion?.takeIf { it.isNotBlank() && it != "@&" }
                     syncAgrupacionLogo(agru, force = false)
 
                     com.gaspar.rutassendero.sync.CloudSyncManager.setAuthContext(
@@ -472,6 +474,8 @@ class RutasViewModel(application: Application) : AndroidViewModel(application) {
                             }
                         }
                     }
+                } else {
+                    syncAgrupacionLogo(null, force = false)
                 }
             }
         }
@@ -563,7 +567,7 @@ class RutasViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         if (!profile.idAgrupacion.isNullOrBlank() && profile.idAgrupacion != "@&") {
-            val agrupacionValida = profile.idAgrupacion.equals("MH", ignoreCase = true) ||
+            val agrupacionValida =
                 AgrupacionEntity.SEED_AGRUPACIONES.any { it.idAgrupacion.equals(profile.idAgrupacion, ignoreCase = true) } ||
                 agrupacionesList.value.any { it.idAgrupacion.equals(profile.idAgrupacion, ignoreCase = true) }
             if (!agrupacionValida) {

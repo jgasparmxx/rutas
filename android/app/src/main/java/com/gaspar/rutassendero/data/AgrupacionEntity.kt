@@ -13,6 +13,9 @@ data class AgrupacionEntity(
     @ColumnInfo(name = "nombre")
     val nombre: String,
 
+    @ColumnInfo(name = "frase")
+    val frase: String? = null,
+
     @ColumnInfo(name = "fupdate", defaultValue = "0")
     val fupdate: Long = System.currentTimeMillis()
 ) {

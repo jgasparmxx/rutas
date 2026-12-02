@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [RutaEntity::class, PuntoRutaEntity::class, SenderistaEntity::class, TrazaRutaEntity::class, InvitacionAceptadaEntity::class, EventoEntity::class, FraseDificultadEntity::class, ParticipanteEntity::class, AgrupacionEntity::class], version = 35, exportSchema = false)
+@Database(entities = [RutaEntity::class, PuntoRutaEntity::class, SenderistaEntity::class, TrazaRutaEntity::class, InvitacionAceptadaEntity::class, EventoEntity::class, FraseDificultadEntity::class, ParticipanteEntity::class, AgrupacionEntity::class], version = 36, exportSchema = false)
 abstract class RutasDatabase : RoomDatabase() {
 
     abstract fun rutasDao(): RutasDao
@@ -331,6 +331,13 @@ abstract class RutasDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_35_36 = object : Migration(35, 36) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE agrupaciones ADD COLUMN frase TEXT")
+                db.execSQL("UPDATE agrupaciones SET fupdate = 0")
+            }
+        }
+
         fun getDatabase(context: Context): RutasDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -346,7 +353,7 @@ abstract class RutasDatabase : RoomDatabase() {
                     MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25,
                     MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29,
                     MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34,
-                    MIGRATION_34_35
+                    MIGRATION_34_35, MIGRATION_35_36
                 )
                 .fallbackToDestructiveMigration()
                 .build()

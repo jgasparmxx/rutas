@@ -386,22 +386,29 @@ object CloudSyncManager {
     }
 
     /**
-     * Descarga las agrupaciones disponibles desde PostgREST.
+     * Descarga las agrupaciones disponibles desde PostgREST (incluyendo la columna opcional 'frase').
      */
     suspend fun descargarAgrupaciones(): List<AgrupacionEntity> = withContext(Dispatchers.IO) {
         val agrupaciones = mutableListOf<AgrupacionEntity>()
         try {
-            val jsonStr = executeGet("agrupaciones?select=id_agrupacion,nombre&order=nombre.asc")
+            val jsonStr = try {
+                executeGet("agrupaciones?select=id_agrupacion,nombre,frase&order=nombre.asc")
+            } catch (e: Exception) {
+                Log.w(TAG, "Reintentando descarga de agrupaciones sin columna 'frase': ${e.message}")
+                executeGet("agrupaciones?select=id_agrupacion,nombre&order=nombre.asc")
+            }
             val array = JSONArray(jsonStr)
             for (i in 0 until array.length()) {
                 val obj = array.getJSONObject(i)
                 val id = obj.optString("id_agrupacion", "").trim()
                 val nombre = obj.optString("nombre", "").trim()
+                val frase = if (obj.isNull("frase")) null else obj.optString("frase", "").trim().takeIf { it.isNotEmpty() }
                 if (id.isNotEmpty()) {
                     agrupaciones.add(
                         AgrupacionEntity(
                             idAgrupacion = id,
-                            nombre = if (nombre.isNotEmpty()) nombre else id
+                            nombre = if (nombre.isNotEmpty()) nombre else id,
+                            frase = frase
                         )
                     )
                 }
@@ -409,11 +416,7 @@ object CloudSyncManager {
         } catch (e: Exception) {
             Log.e(TAG, "Error descargando agrupaciones: ${e.message}", e)
         }
-        if (agrupaciones.isEmpty()) {
-            AgrupacionEntity.SEED_AGRUPACIONES
-        } else {
-            agrupaciones
-        }
+        agrupaciones
     }
 
     /**
@@ -863,7 +866,7 @@ object CloudSyncManager {
             put("conectividad", ruta.conectividad)
             put("codigo", ruta.codigo)
             put("publico", ruta.publico)
-            put("agrupacion", senderista.idAgrupacion ?: "MH")
+            put("agrupacion", senderista.idAgrupacion?.takeIf { it.isNotBlank() && it != "@&" } ?: "")
         }
 
         executePostUpsert("rutas", rutaPayload.toString())
@@ -1684,8 +1687,12 @@ object CloudSyncManager {
             if (cursor.moveToFirst()) maxFupdate = cursor.getLong(0)
             cursor.close()
             
-            val fupdateFilter = if (maxFupdate > 0) "?fupdate=gt.${sdfIso.format(java.util.Date(maxFupdate))}" else ""
-            val jsonStr = executeGet("agrupaciones$fupdateFilter")
+            val fupdateFilter = if (maxFupdate > 0) "&fupdate=gt.${sdfIso.format(java.util.Date(maxFupdate))}" else ""
+            val jsonStr = try {
+                executeGet("agrupaciones?select=id_agrupacion,nombre,frase,fupdate$fupdateFilter")
+            } catch (e: Exception) {
+                executeGet("agrupaciones?select=id_agrupacion,nombre,fupdate$fupdateFilter")
+            }
             if (jsonStr.isNotBlank() && jsonStr != "[]") {
                 val array = JSONArray(jsonStr)
                 val agrupacionesList = mutableListOf<AgrupacionEntity>()
@@ -1693,9 +1700,11 @@ object CloudSyncManager {
                     val obj = array.getJSONObject(i)
                     val fupdateStr = obj.optString("fupdate", "")
                     val fupdateMillis = parseFupdate(fupdateStr)
+                    val frase = if (obj.isNull("frase")) null else obj.optString("frase", "").trim().takeIf { it.isNotEmpty() }
                     agrupacionesList.add(AgrupacionEntity(
                         idAgrupacion = obj.getString("id_agrupacion"),
                         nombre = obj.getString("nombre"),
+                        frase = frase,
                         fupdate = fupdateMillis
                     ))
                 }

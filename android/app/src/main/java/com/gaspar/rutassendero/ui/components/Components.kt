@@ -5052,7 +5052,15 @@ fun SenderistaDialog(
     var nivelSenderista by remember(currentSenderista) { mutableStateOf(currentSenderista?.nivelSenderista ?: "principiante") }
     var codigoConfianza by remember(currentSenderista) { mutableStateOf(currentSenderista?.codigoConfianza ?: "") }
     var pesoStr by remember(currentSenderista?.peso) { mutableStateOf(currentSenderista?.peso?.let { if (it == it.toLong().toDouble()) it.toLong().toString() else it.toString() } ?: "") }
-    var idAgrupacion by remember(currentSenderista) { mutableStateOf(currentSenderista?.idAgrupacion?.takeIf { it.isNotBlank() && it != "@&" } ?: "MH") }
+    var idAgrupacion by remember(currentSenderista) {
+        mutableStateOf(
+            when {
+                currentSenderista == null -> ""
+                currentSenderista.idAgrupacion.isNullOrBlank() || currentSenderista.idAgrupacion == "@&" -> "@&"
+                else -> currentSenderista.idAgrupacion
+            }
+        )
+    }
     var showAgrupacionMenu by remember { mutableStateOf(false) }
     var cloudRecovered by remember { mutableStateOf(false) }
 
@@ -5100,7 +5108,7 @@ fun SenderistaDialog(
                             nivelSenderista = cloudSenderista.nivelSenderista
                             codigoConfianza = cloudSenderista.codigoConfianza ?: ""
                             pesoStr = cloudSenderista.peso?.let { if (it == it.toLong().toDouble()) it.toLong().toString() else it.toString() } ?: ""
-                            idAgrupacion = cloudSenderista.idAgrupacion?.takeIf { it.isNotBlank() && it != "@&" } ?: "MH"
+                            idAgrupacion = cloudSenderista.idAgrupacion?.takeIf { it.isNotBlank() && it != "@&" } ?: "@&"
                             Toast.makeText(context, "Se recuperaron los datos de la nube para $cleanEmail.", Toast.LENGTH_SHORT).show()
                         }
                     }
@@ -5247,16 +5255,18 @@ fun SenderistaDialog(
                     // Agrupación Dropdown
                     Box(modifier = Modifier.fillMaxWidth()) {
                         val currentAgrupacionName = when {
-                            idAgrupacion == "@&" || idAgrupacion.isBlank() -> "Sin Agrupación (Opcional)"
+                            idAgrupacion.isBlank() -> ""
+                            idAgrupacion == "@&" -> "No pertenezco a ninguna agrupación"
                             else -> agrupaciones.find { it.idAgrupacion.equals(idAgrupacion, ignoreCase = true) }?.nombre
                                 ?: com.gaspar.rutassendero.data.AgrupacionEntity.SEED_AGRUPACIONES.find { it.idAgrupacion.equals(idAgrupacion, ignoreCase = true) }?.nombre
-                                ?: if (idAgrupacion.equals("MH", ignoreCase = true)) "Miguel Hidalgo (MH)" else idAgrupacion
+                                ?: idAgrupacion
                         }
                         OutlinedTextField(
                             value = currentAgrupacionName,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("Agrupación") },
+                            label = { Text("Agrupación *") },
+                            placeholder = { Text("Seleccione una agrupación") },
                             trailingIcon = {
                                 IconButton(onClick = { showAgrupacionMenu = true }) {
                                     Icon(Icons.Default.ArrowDropDown, contentDescription = "Seleccionar Agrupación")
@@ -5271,6 +5281,10 @@ fun SenderistaDialog(
                                 unfocusedTextColor = ColorTextoPrincipal
                             ),
                             modifier = Modifier.fillMaxWidth()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
                                 .clickable { showAgrupacionMenu = true }
                         )
                         DropdownMenu(
@@ -5279,7 +5293,7 @@ fun SenderistaDialog(
                             modifier = Modifier.fillMaxWidth(0.9f)
                         ) {
                             DropdownMenuItem(
-                                text = { Text("Sin Agrupación (Opcional)") },
+                                text = { Text("No pertenezco a ninguna agrupación") },
                                 onClick = {
                                     idAgrupacion = "@&"
                                     showAgrupacionMenu = false
@@ -5891,6 +5905,11 @@ fun SenderistaDialog(
                                 return@Button
                             }
 
+                            if (idAgrupacion.isBlank()) {
+                                Toast.makeText(context, "Por favor seleccione una agrupación o elija \"No pertenezco a ninguna agrupación\".", Toast.LENGTH_LONG).show()
+                                return@Button
+                            }
+
                             val hasMedicalData = tipoSangre.isNotBlank() && tipoSangre != "No especificado" || alergias.isNotBlank() || tieneEnfermedadCronica
                             if (hasMedicalData && !isMedicalDataAccepted) {
                                 Toast.makeText(context, "Debe aceptar el tratamiento de datos médicos.", Toast.LENGTH_LONG).show()
@@ -5952,8 +5971,7 @@ fun SenderistaDialog(
                                 codigoConfianza = codigoConfianza,
                                 peso = pesoStr.toDoubleOrNull(),
                                 idAgrupacion = when {
-                                    idAgrupacion == "@&" -> null
-                                    idAgrupacion.isBlank() -> "MH"
+                                    idAgrupacion == "@&" || idAgrupacion.isBlank() -> null
                                     else -> idAgrupacion.trim()
                                 }
                             )

@@ -1903,39 +1903,36 @@ fun MainScreen(
                 // Lista de puntos o vista vacía
                 if (selectedRoute == null) {
                     val agrupacionLogoBitmap by viewModel.agrupacionLogoBitmap.collectAsState()
+                    val currentAgrupacionId = senderista?.idAgrupacion?.trim()?.takeIf { it.isNotEmpty() && it != "@&" }
+                    val portadaFrase = remember(currentAgrupacionId, agrupaciones) {
+                        val fraseAgrupacion = currentAgrupacionId?.let { id ->
+                            agrupaciones.find { it.idAgrupacion.equals(id, ignoreCase = true) }?.frase?.trim()
+                        }
+                        if (!fraseAgrupacion.isNullOrEmpty()) fraseAgrupacion else "Rutas con Amigos"
+                    }
 
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .weight(1f)
                     ) {
-                        // Renglón superior: Logo de la app pegado a la izquierda y frase 'RUTA CON AMIGOS' a su derecha
-                        if (agrupacionLogoBitmap != null) {
-                            Row(
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .padding(top = 4.dp, start = 2.dp, end = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.logo_senderismo),
-                                    contentDescription = "Logo Senderismo con Amigos",
-                                    modifier = Modifier
-                                        .width(145.dp)
-                                        .aspectRatio(16f / 9f)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "RUTA CON AMIGOS",
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF15803D),
-                                    letterSpacing = 0.5.sp
-                                )
-                            }
-                        }
+                        // Renglón superior: frase centrada ocupando todo el renglón (font pequeño y bold)
+                        Text(
+                            text = portadaFrase,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF15803D),
+                            letterSpacing = 0.3.sp,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .padding(top = 8.dp, start = 16.dp, end = 16.dp)
+                        )
 
-                        // Logo de la agrupación con la frase: desplazados más hacia abajo en la pantalla
+                        // Logo de la agrupación con la frase: centrados debajo del renglón superior
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
@@ -1943,7 +1940,7 @@ fun MainScreen(
                                 .align(Alignment.Center)
                                 .fillMaxWidth()
                                 .padding(horizontal = 24.dp)
-                                .padding(top = if (agrupacionLogoBitmap != null) 105.dp else 10.dp, bottom = 45.dp)
+                                .padding(top = 36.dp, bottom = 45.dp)
                         ) {
                             if (agrupacionLogoBitmap != null) {
                                 Image(
@@ -3737,15 +3734,20 @@ fun HeaderBar(
                             }
                         },
                         colors = IconButtonDefaults.iconButtonColors(
-                            containerColor = ColorTekinsCardMuted,
-                            contentColor = ColorTekinsAccent
+                            containerColor = Color.White.copy(alpha = 0.85f)
                         ),
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .border(1.dp, headerBorderColor, CircleShape)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Terrain,
+                        Image(
+                            painter = painterResource(id = R.drawable.logo_senderismo_menu),
                             contentDescription = "Opciones de Ruta",
-                            modifier = Modifier.size(34.dp)
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(2.dp)
                         )
                     }
 

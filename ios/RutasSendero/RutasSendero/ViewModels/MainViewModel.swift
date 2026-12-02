@@ -480,9 +480,6 @@ public final class MainViewModel: @unchecked Sendable {
         
         // Iniciar escaneo BLE de balizas de compañeros
         self.startBleScanning()
-        
-        // Sincronizar/descargar logo de la agrupación por defecto ("MH" 1:1 Android)
-        self.syncAgrupacionLogo(idAgrupacion: "MH")
     }
     
     // MARK: - Persistencia de Configuración (1:1 Android PreferencesHelper + SettingsDialog)
@@ -1322,8 +1319,7 @@ public final class MainViewModel: @unchecked Sendable {
     
     /// Sincroniza y descarga el logo de la agrupación desde PostgREST en la nube (1:1 Android)
     public func syncAgrupacionLogo(idAgrupacion: String? = nil) {
-        let rawId = idAgrupacion ?? currentHikerProfile?.idAgrupacion ?? "MH"
-        let id = rawId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let id = (idAgrupacion ?? currentHikerProfile?.idAgrupacion ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !id.isEmpty, id != "@&" else {
             self.agrupacionLogoImage = nil
             self.agrupacionLogoData = nil
@@ -1396,6 +1392,8 @@ public final class MainViewModel: @unchecked Sendable {
             } else {
                 // Primera vez: No existe perfil local en SwiftData -> Forzar Registro de Senderista
                 await MainActor.run {
+                    self.currentHikerProfile = nil
+                    self.syncAgrupacionLogo(idAgrupacion: nil)
                     self.isRegistrationMandatory = true
                     self.activeSheet = .senderistaRegistration
                 }

@@ -1268,6 +1268,8 @@ public final class CloudSyncService: @unchecked Sendable {
         
         // 4. Construir payload de PostgREST /rutas (1:1 Android CloudSyncManager.kt:842-867)
         // IMPORTANTE: 'conectividad' es numérico (Float/Double) en PostgreSQL, nunca Bool.
+        let cleanCreatorAgru = creator.idAgrupacion?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let rutaAgrupacion = (cleanCreatorAgru.isEmpty || cleanCreatorAgru == "@&") ? "" : cleanCreatorAgru
         var rutaPayload: [String: Any] = [
             "id": cloudRouteId,
             "nombre": route.name,
@@ -1288,7 +1290,7 @@ public final class CloudSyncService: @unchecked Sendable {
             "conectividad": conectividadPct,
             "codigo": cloudAccessCode,
             "publico": route.isPublic,
-            "agrupacion": (creator.idAgrupacion?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) ? creator.idAgrupacion! : "MH"
+            "agrupacion": rutaAgrupacion
         ]
         if let start = route.startTime, !start.isEmpty {
             rutaPayload["fecha_hora_inicio"] = String(start.prefix(19))

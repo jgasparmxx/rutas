@@ -31,7 +31,7 @@ public struct SenderistaProfileSheetView: View {
         return Calendar.current.date(from: components) ?? Date()
     }()
     
-    @State private var idAgrupacion: String = "MH" // Por defecto Miguel Hidalgo
+    @State private var idAgrupacion: String = "" // Vacío / sin seleccionar para registros nuevos
     @State private var agrupaciones: [Agrupacion] = Agrupacion.defaultAgrupaciones
     @State private var codigoConfianza: String = ""
     
@@ -185,13 +185,14 @@ public struct SenderistaProfileSheetView: View {
                         .frame(maxWidth: 190)
                     }
                     
-                    // Agrupación Senderista (MH por defecto)
+                    // Agrupación Senderista
                     HStack {
                         Image(systemName: "person.3.fill")
                             .foregroundStyle(AppTheme.accent)
                             .frame(width: 24)
                         Picker("Agrupación *", selection: $idAgrupacion) {
-                            Text("Sin Agrupación (Opcional)").tag("@&")
+                            Text("Seleccione una agrupación").tag("")
+                            Text("No pertenezco a ninguna agrupación").tag("@&")
                             ForEach(agrupaciones) { agru in
                                 Text("\(agru.nombre) (\(agru.idAgrupacion))").tag(agru.idAgrupacion)
                             }
@@ -408,7 +409,7 @@ public struct SenderistaProfileSheetView: View {
                         self.email = "jorge@rutassendero.com"
                         self.phone = "3121234567"
                         self.sexo = "M"
-                        self.idAgrupacion = "MH"
+                        self.idAgrupacion = "@&"
                         self.codigoConfianza = "JG7890"
                         self.contactName = "Familia"
                         self.emergencyPhone1 = "3129876543"
@@ -484,7 +485,8 @@ public struct SenderistaProfileSheetView: View {
                 }
             }
             
-            self.idAgrupacion = current.idAgrupacion ?? "MH"
+            let existingAgru = current.idAgrupacion?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            self.idAgrupacion = (existingAgru.isEmpty || existingAgru == "@&") ? "@&" : existingAgru
             self.codigoConfianza = current.codigoConfianza ?? ""
             self.contactName = current.contactName
             self.emergencyPhone1 = current.emergencyPhone1
@@ -551,7 +553,8 @@ public struct SenderistaProfileSheetView: View {
                                 }
                             }
                             
-                            self.idAgrupacion = cloudProfile.idAgrupacion ?? "MH"
+                            let cloudAgru = cloudProfile.idAgrupacion?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                            self.idAgrupacion = (cloudAgru.isEmpty || cloudAgru == "@&") ? "@&" : cloudAgru
                             self.codigoConfianza = cloudProfile.codigoConfianza ?? ""
                             self.contactName = cloudProfile.contactName
                             self.emergencyPhone1 = cloudProfile.emergencyPhone1
@@ -608,6 +611,7 @@ public struct SenderistaProfileSheetView: View {
         let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let cleanPhone = phone.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanEmergency = emergencyPhone1.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanAgrupacion = idAgrupacion.trimmingCharacters(in: .whitespacesAndNewlines)
         
         guard !cleanName.isEmpty else {
             errorMessage = "Por favor ingresa tu nombre completo."
@@ -619,6 +623,10 @@ public struct SenderistaProfileSheetView: View {
         }
         guard cleanPhone.count >= 10 else {
             errorMessage = "El teléfono celular debe tener al menos 10 dígitos."
+            return
+        }
+        guard !cleanAgrupacion.isEmpty else {
+            errorMessage = "Por favor selecciona una agrupación o elige \"No pertenezco a ninguna agrupación\"."
             return
         }
         guard calculatedAge >= 18 else {
@@ -648,7 +656,7 @@ public struct SenderistaProfileSheetView: View {
         
         let weight = Double(weightStr) ?? 70.0
         let finalBeacon = beaconId.isEmpty ? String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12)).lowercased() : beaconId
-        let finalAgrupacion = (idAgrupacion == "@&" || idAgrupacion.isEmpty) ? nil : idAgrupacion.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalAgrupacion: String? = (cleanAgrupacion == "@&" || cleanAgrupacion.isEmpty) ? nil : cleanAgrupacion
         
         let profile = HikerProfile(
             email: cleanEmail,

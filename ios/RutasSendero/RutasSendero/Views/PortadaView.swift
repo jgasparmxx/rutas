@@ -55,7 +55,7 @@ public struct PortadaView: View {
             if viewModel.activeRole != .guia && viewModel.activeRole != .visor {
                 viewModel.activeRole = .visor
             }
-            let agru = (viewModel.currentHikerProfile?.idAgrupacion?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty || $0 == "@&" ? nil : $0 } ?? "MH"
+            let agru = (viewModel.currentHikerProfile?.idAgrupacion?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty || $0 == "@&" ? nil : $0 }
             viewModel.syncAgrupacionLogo(idAgrupacion: agru)
         }
     }

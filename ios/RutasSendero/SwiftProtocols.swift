@@ -246,7 +246,7 @@ public struct HikerProfile: Identifiable, Codable, Sendable {
         role: String = "G",
         sexo: String = "M",
         fechaNacimiento: String = "01/01/2000",
-        idAgrupacion: String? = "MH",
+        idAgrupacion: String? = nil,
         codigoConfianza: String? = nil,
         beaconId: String? = nil,
         experienceLevel: String = "principiante",

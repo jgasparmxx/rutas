@@ -75,10 +75,12 @@ public struct HeaderBarView: View {
                 
                 Divider()
                 
-                // Permitido para agregar nueva ruta (solo visible en menú pop para usuario con rol 'G' o superior)
-                if viewModel.canCreateRoutes {
+                // Permitido para agregar nueva ruta (Guía/Admin/Dueño sin límite; Senderista 'S' hasta 2 rutas promocionales, 1:1 Android)
+                if viewModel.currentHikerProfile != nil {
                     Button {
-                        viewModel.isShowingNewRouteSheet = true
+                        Task {
+                            await viewModel.requestOpenNewRouteSheet()
+                        }
                     } label: {
                         Label("Agregar nueva ruta", systemImage: "plus.circle.fill")
                     }

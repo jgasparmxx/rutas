@@ -13,6 +13,8 @@ public struct NewRouteSheetView: View {
     
     @State private var routeName: String = ""
     @State private var routeDescription: String = ""
+    @State private var senderistaPromoInfo: (nextNum: Int, maxAllowed: Int)? = nil
+    @State private var quotaError: String? = nil
     
     public init(viewModel: MainViewModel) {
         self.viewModel = viewModel
@@ -21,6 +23,25 @@ public struct NewRouteSheetView: View {
     public var body: some View {
         NavigationStack {
             Form {
+                if let promo = senderistaPromoInfo {
+                    Section {
+                        Text("Ruta promocional \(promo.nextNum) de \(promo.maxAllowed) • Distancia mínima: \(String(format: "%.1f", RoleHierarchy.minDistanciaKmSenderista)) km.\nUna vez registrada y finalizada, no se podrá eliminar.")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(AppTheme.primary)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
+                    }
+                }
+                
+                if let err = quotaError {
+                    Section {
+                        Text(err)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(AppTheme.alert)
+                    }
+                }
+                
                 Section {
                     TextField("Nombre de la ruta (ej. Sendero Los Encinos)", text: $routeName)
                         .font(.system(size: 15))
@@ -73,6 +94,18 @@ public struct NewRouteSheetView: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            .task {
+                if let profile = viewModel.currentHikerProfile,
+                   !RoleHierarchy.canCreateRoutes(profile.role) {
+                    let userPhone = profile.phone
+                    let allRoutes = (try? await viewModel.rutasRepository?.getAllRoutes()) ?? viewModel.availableLocalRoutes
+                    let ownCount = allRoutes.filter { $0.isOwnRoute(userPhone: userPhone) }.count
+                    let nextNum = min(ownCount + 1, RoleHierarchy.maxRutasSenderista)
+                    await MainActor.run {
+                        self.senderistaPromoInfo = (nextNum, RoleHierarchy.maxRutasSenderista)
+                    }
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancelar") {
@@ -81,8 +114,19 @@ public struct NewRouteSheetView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Comenzar") {
-                        viewModel.startRecording(name: routeName, description: routeDescription)
-                        dismiss()
+                        Task {
+                            let validation = await viewModel.validateCanCreateNewRoute()
+                            if validation.allowed {
+                                await MainActor.run {
+                                    viewModel.startRecording(name: routeName, description: routeDescription)
+                                    dismiss()
+                                }
+                            } else {
+                                await MainActor.run {
+                                    quotaError = validation.reason ?? "No puedes agregar más rutas."
+                                }
+                            }
+                        }
                     }
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(AppTheme.accent)

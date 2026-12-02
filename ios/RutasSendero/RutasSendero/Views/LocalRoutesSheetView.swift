@@ -13,6 +13,8 @@ public struct LocalRoutesSheetView: View {
     @Environment(\.dismiss) private var dismiss
     
     @State private var selectedTab: Int = 0 // 0: Mis Rutas, 1: Otras Rutas
+    @State private var routeToDeleteConfirm: Route? = nil
+    @State private var deleteNoticeMessage: String? = nil
     
     public init(viewModel: MainViewModel) {
         self.viewModel = viewModel
@@ -87,6 +89,48 @@ public struct LocalRoutesSheetView: View {
             }
             .onAppear {
                 selectedTab = viewModel.localRoutesInitialTab
+            }
+            .alert(
+                "Eliminar Ruta",
+                isPresented: Binding(
+                    get: { routeToDeleteConfirm != nil },
+                    set: { if !$0 { routeToDeleteConfirm = nil } }
+                ),
+                presenting: routeToDeleteConfirm
+            ) { route in
+                Button("Cancelar", role: .cancel) {
+                    routeToDeleteConfirm = nil
+                }
+                Button("Eliminar", role: .destructive) {
+                    let target = route
+                    routeToDeleteConfirm = nil
+                    Task {
+                        let result = await viewModel.deleteLocalRoute(target)
+                        if !result.deleted, let msg = result.message {
+                            await MainActor.run {
+                                deleteNoticeMessage = msg
+                            }
+                        }
+                    }
+                }
+            } message: { route in
+                let isOwn = route.isOwnRoute(userPhone: userPhone)
+                Text(isOwn
+                     ? "¿Deseas eliminar tu ruta \"\(route.name)\" de este dispositivo y de la nube?"
+                     : "¿Deseas eliminar la ruta descargada \"\(route.name)\" de este dispositivo?")
+            }
+            .alert(
+                "Ruta Permanente",
+                isPresented: Binding(
+                    get: { deleteNoticeMessage != nil },
+                    set: { if !$0 { deleteNoticeMessage = nil } }
+                )
+            ) {
+                Button("Entendido", role: .cancel) {
+                    deleteNoticeMessage = nil
+                }
+            } message: {
+                Text(deleteNoticeMessage ?? "")
             }
         }
     }
@@ -202,6 +246,9 @@ public struct LocalRoutesSheetView: View {
     private var routesListView: some View {
         List {
             ForEach(displayedRoutes) { route in
+                let isOwnItem = route.isOwnRoute(userPhone: userPhone)
+                let canDeleteItem = !isOwnItem || RoleHierarchy.canDeleteOwnFinalizedRoute(viewModel.currentHikerProfile?.role)
+                
                 LocalRouteRowView(
                     route: route,
                     activeRole: viewModel.activeRole,
@@ -214,6 +261,22 @@ public struct LocalRoutesSheetView: View {
                     viewModel.pendingRouteForOrderSelection = route
                     viewModel.isShowingVisorOrderDialog = true
                     dismiss()
+                }
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    if canDeleteItem {
+                        Button(role: .destructive) {
+                            routeToDeleteConfirm = route
+                        } label: {
+                            Label("Eliminar", systemImage: "trash.fill")
+                        }
+                    } else {
+                        Button {
+                            deleteNoticeMessage = "Una vez registrada, tu ruta de Senderista no se puede eliminar."
+                        } label: {
+                            Label("Permanente", systemImage: "lock.fill")
+                        }
+                        .tint(Color(red: 100/255, green: 116/255, blue: 139/255))
+                    }
                 }
             }
         }

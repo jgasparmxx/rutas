@@ -21,7 +21,9 @@ public struct SenderistaProfileSheetView: View {
     @State private var name: String = ""
     @State private var email: String = ""
     @State private var phone: String = ""
-    @State private var role: String = "G"
+    @State private var role: String = "S"
+    @State private var minimoLongitud: Double? = nil
+    @State private var maxPrivadas: Int = 3
     @State private var sexo: String = "M" // "M" para Masculino, "F" para Femenino
     @State private var birthDate: Date = {
         var components = DateComponents()
@@ -414,7 +416,7 @@ public struct SenderistaProfileSheetView: View {
                         self.contactName = "Familia"
                         self.emergencyPhone1 = "3129876543"
                         self.weightStr = "75"
-                        self.role = "G"
+                        self.role = "S"
                         self.beaconId = "4b3c2d1e0f9a"
                         self.acceptTerms = true
                         self.acceptMedicalConsent = true
@@ -471,7 +473,10 @@ public struct SenderistaProfileSheetView: View {
             self.name = current.name
             self.email = current.email
             self.phone = current.phone
-            self.role = current.role.isEmpty ? "G" : current.role
+            let existingRole = current.role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            self.role = existingRole.isEmpty ? "S" : existingRole
+            self.minimoLongitud = current.minimoLongitud
+            self.maxPrivadas = current.maxPrivadas
             self.sexo = current.sexo.isEmpty ? "M" : current.sexo
             
             // Parsear fecha de nacimiento existente
@@ -540,7 +545,10 @@ public struct SenderistaProfileSheetView: View {
                         await MainActor.run {
                             self.cloudRecovered = true
                             self.name = cloudProfile.name
-                            self.role = cloudProfile.role.uppercased() == "G" ? "G" : cloudProfile.role.uppercased()
+                            let recoveredRole = cloudProfile.role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                            self.role = recoveredRole.isEmpty ? "S" : recoveredRole
+                            self.minimoLongitud = cloudProfile.minimoLongitud
+                            self.maxPrivadas = cloudProfile.maxPrivadas
                             self.sexo = cloudProfile.sexo
                             
                             let df = DateFormatter()
@@ -658,11 +666,15 @@ public struct SenderistaProfileSheetView: View {
         let finalBeacon = beaconId.isEmpty ? String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12)).lowercased() : beaconId
         let finalAgrupacion: String? = (cleanAgrupacion == "@&" || cleanAgrupacion.isEmpty) ? nil : cleanAgrupacion
         
+        let cleanRole = role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let finalRole = cleanRole.isEmpty ? RoleHierarchy.rolSenderista : cleanRole
+        let finalMinLongitud = minimoLongitud ?? (RoleHierarchy.canCreateRoutes(finalRole) ? RoleHierarchy.minDistanciaKmDefaultGuia : RoleHierarchy.minDistanciaKmSenderista)
+        
         let profile = HikerProfile(
             email: cleanEmail,
             name: cleanName,
             phone: cleanPhone,
-            role: "G", // Rol de Guía con permisos completos
+            role: finalRole,
             sexo: sexo,
             fechaNacimiento: formattedBirthDate,
             idAgrupacion: finalAgrupacion,
@@ -682,6 +694,8 @@ public struct SenderistaProfileSheetView: View {
             llevaMascota: bringsPet,
             alergias: allergies.isEmpty ? nil : allergies.trimmingCharacters(in: .whitespacesAndNewlines),
             seguroMedico: healthInsurance.isEmpty ? nil : healthInsurance.trimmingCharacters(in: .whitespacesAndNewlines),
+            minimoLongitud: finalMinLongitud,
+            maxPrivadas: maxPrivadas,
             consentimientoTerminos: acceptTerms,
             consentimientoFichaMedica: acceptMedicalConsent,
             consentimientoGpsMultimedia: acceptGpsMediaConsent

@@ -334,15 +334,22 @@ public struct MainScreen: View {
         } message: {
             Text("RutasSendero v1.0 (iOS)\nSistema de Rastreo Satelital y Balizas BLE para Senderismo y Rescate.\nDesarrollado para Colima y Villa de Álvarez.")
         }
-        // Alerta de distancia mínima de sendero (< 4.0 km)
+        // Alerta de distancia mínima de sendero (3.0 km para Senderista 'S', 4.0 km para Guía/Admin/Dueño)
         .alert("Ruta Demasiado Corta", isPresented: $viewModel.isShowingRouteTooShortAlert) {
             Button("Seguir Haciendo la Ruta", role: .cancel) {}
             Button("Finalizar Ruta", role: .destructive) {
                 viewModel.isShowingFinishRouteConfirm = true
             }
         } message: {
-            let currentKm = viewModel.totalDistanceMeters / 1000.0
-            Text(String(format: "La distancia registrada (%.2f km) es menor a los %.1f km recomendados para senderismo oficial. ¿Deseas finalizar de todos modos?", currentKm, viewModel.minimumRouteDistanceKm))
+            let pointsDist = RouteStatsCalculator.calculatePointsDistance(points: viewModel.recordedPoints)
+            let currentKm = max(viewModel.totalDistanceMeters, pointsDist) / 1000.0
+            Text(String(format: "La distancia registrada (%.2f km) es menor a los %.1f km recomendados para senderismo oficial. ¿Deseas finalizar de todos modos?", currentKm, viewModel.effectiveMinRouteDistanceKm))
+        }
+        // Alerta de cuota máxima de rutas promocionales para rol Senderista ('S')
+        .alert("Límite de Rutas", isPresented: $viewModel.isShowingRouteQuotaAlert) {
+            Button("Entendido", role: .cancel) {}
+        } message: {
+            Text(viewModel.routeQuotaAlertMessage)
         }
     }
 }

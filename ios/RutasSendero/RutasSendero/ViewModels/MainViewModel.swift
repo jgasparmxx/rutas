@@ -276,19 +276,26 @@ public final class MainViewModel: @unchecked Sendable {
         }
     }
     
-    /// Jerarquía de roles: 'G' (Guía), 'A' (Admin), 'O' (Dueño) pueden crear y mapear rutas
+    /// Jerarquía de roles: 'G' (Guía), 'A' (Admin), 'O' (Dueño) tienen permisos completos para crear rutas ilimitadas y borrarlas
     public var canCreateRoutes: Bool {
-        guard let role = currentHikerProfile?.role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() else {
-            return false
-        }
-        return role == "G" || role == "A" || role == "O"
+        RoleHierarchy.canCreateRoutes(currentHikerProfile?.role)
+    }
+    
+    /// Determina si el usuario puede borrar rutas propias finalizadas (G, A, O sí; rol 'S' no)
+    public var canDeleteOwnFinalizedRoutes: Bool {
+        RoleHierarchy.canDeleteOwnFinalizedRoute(currentHikerProfile?.role)
+    }
+    
+    /// Distancia mínima efectiva en km para finalizar una ruta (3.0 km para rol 'S', 4.0 km por defecto para G/A/O)
+    public var effectiveMinRouteDistanceKm: Double {
+        RoleHierarchy.getEffectiveMinRouteDistanceKm(
+            rol: currentHikerProfile?.role,
+            profileMinLongitud: currentHikerProfile?.minimoLongitud
+        )
     }
     
     public var isGuiaRole: Bool {
-        guard let role = currentHikerProfile?.role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() else {
-            return false
-        }
-        return role == "G"
+        RoleHierarchy.canCreateRoutes(currentHikerProfile?.role)
     }
     
     // MARK: - Control de Pantalla Principal y Modales
@@ -422,6 +429,8 @@ public final class MainViewModel: @unchecked Sendable {
     public var isRegistrationMandatory: Bool = false
     public var isShowingFinishRouteConfirm: Bool = false
     public var isShowingRouteTooShortAlert: Bool = false
+    public var isShowingRouteQuotaAlert: Bool = false
+    public var routeQuotaAlertMessage: String = ""
     public var isShowingPointsListSheet: Bool = false
     public var isPocketModeActive: Bool = false
     public var isShowingAboutSheet: Bool = false
@@ -1001,8 +1010,11 @@ public final class MainViewModel: @unchecked Sendable {
     
     @MainActor
     public func requestFinishRoute() {
-        let currentKm = totalDistanceMeters / 1000.0
-        if currentKm < minimumRouteDistanceKm {
+        let pointsDist = RouteStatsCalculator.calculatePointsDistance(points: recordedPoints)
+        let currentKm = max(totalDistanceMeters, pointsDist) / 1000.0
+        let minKm = effectiveMinRouteDistanceKm
+        self.minimumRouteDistanceKm = minKm
+        if currentKm < minKm {
             isShowingRouteTooShortAlert = true
         } else {
             isShowingFinishRouteConfirm = true
@@ -1409,7 +1421,11 @@ public final class MainViewModel: @unchecked Sendable {
                 await MainActor.run {
                     self.currentHikerProfile = profile
                     self.hikerWeightKg = profile.weightKg
-                    self.activeRole = (profile.role.uppercased() == "G") ? .guia : .visor
+                    self.minimumRouteDistanceKm = RoleHierarchy.getEffectiveMinRouteDistanceKm(
+                        rol: profile.role,
+                        profileMinLongitud: profile.minimoLongitud
+                    )
+                    self.activeRole = RoleHierarchy.canCreateRoutes(profile.role) ? .guia : .visor
                     self.activeSheet = nil
                     self.isRegistrationMandatory = false
                     self.syncAgrupacionLogo(idAgrupacion: profile.idAgrupacion)
@@ -1421,6 +1437,43 @@ public final class MainViewModel: @unchecked Sendable {
                 }
                 await self.loadLocalRoutes()
                 print("✅ [checkSenderistaRegistration] Perfil existente: \(profile.name) (Rol: \(profile.role))")
+                
+                // 1:1 Android (RutasViewModel.kt:389-419): Refrescar rol, minimo_longitud, max_privadas y agrupación desde el servidor
+                Task { [weak self] in
+                    guard let self = self else { return }
+                    if let cloudProfile = try? await CloudSyncService.shared.fetchSenderistaByEmail(email: profile.email) {
+                        let serverRolRaw = cloudProfile.role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                        let serverRol = serverRolRaw.isEmpty ? RoleHierarchy.rolSenderista : serverRolRaw
+                        let cloudAgru = cloudProfile.idAgrupacion?.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let validCloudAgru = (cloudAgru?.isEmpty == false && cloudAgru != "@&") ? cloudAgru : nil
+                        let needsUpdate = profile.role.uppercased() != serverRol
+                            || profile.minimoLongitud != cloudProfile.minimoLongitud
+                            || profile.maxPrivadas != cloudProfile.maxPrivadas
+                            || (validCloudAgru != nil && profile.idAgrupacion != validCloudAgru)
+                        if needsUpdate {
+                            var updated = profile
+                            updated.role = serverRol
+                            updated.minimoLongitud = cloudProfile.minimoLongitud
+                            updated.maxPrivadas = cloudProfile.maxPrivadas
+                            if let agru = validCloudAgru {
+                                updated.idAgrupacion = agru
+                            }
+                            try? await repo.save(profile: updated)
+                            let finalUpdated = updated
+                            await MainActor.run {
+                                self.currentHikerProfile = finalUpdated
+                                self.minimumRouteDistanceKm = RoleHierarchy.getEffectiveMinRouteDistanceKm(
+                                    rol: finalUpdated.role,
+                                    profileMinLongitud: finalUpdated.minimoLongitud
+                                )
+                                if let agru = validCloudAgru, profile.idAgrupacion != agru {
+                                    self.syncAgrupacionLogo(idAgrupacion: agru)
+                                }
+                            }
+                            print("☁️ [checkSenderistaRegistration] Perfil actualizado desde servidor (Rol: \(serverRol), minKm: \(finalUpdated.minimoLongitud))")
+                        }
+                    }
+                }
                 
                 // Actualizar en segundo plano cualquier ruta local que haya sido modificada en el servidor (1:1 Android)
                 Task { @MainActor [weak self] in
@@ -1449,10 +1502,22 @@ public final class MainViewModel: @unchecked Sendable {
         guard let repo = rutasRepository else { return }
         do {
             var updatedProfile = profile
-            // Para pruebas y según requerimiento, el rol por defecto se asigna 'G' (Guía con permisos completos)
-            if updatedProfile.role.isEmpty || updatedProfile.role == "S" {
-                updatedProfile.role = "G"
+            // 1:1 Android: Rol por defecto 'S' (Senderista), respetando el rol de servidor si ya existe en PostgreSQL
+            let cleanRole = updatedProfile.role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            updatedProfile.role = cleanRole.isEmpty ? RoleHierarchy.rolSenderista : cleanRole
+            
+            if let cloudProfile = try? await CloudSyncService.shared.fetchSenderistaByEmail(email: updatedProfile.email),
+               phonesMatch(cloudProfile.phone, updatedProfile.phone) {
+                let serverRoleRaw = cloudProfile.role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                updatedProfile.role = serverRoleRaw.isEmpty ? RoleHierarchy.rolSenderista : serverRoleRaw
+                updatedProfile.minimoLongitud = cloudProfile.minimoLongitud
+                updatedProfile.maxPrivadas = cloudProfile.maxPrivadas
+                if (updatedProfile.beaconId ?? "").trimmingCharacters(in: .whitespacesAndNewlines).count < 12,
+                   let cloudBeacon = cloudProfile.beaconId, !cloudBeacon.isEmpty {
+                    updatedProfile.beaconId = cloudBeacon
+                }
             }
+            
             let cleanBeacon = updatedProfile.beaconId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if cleanBeacon.count < 12 {
                 updatedProfile.beaconId = await CloudSyncService.shared.generateUniqueBeaconId()
@@ -1463,7 +1528,11 @@ public final class MainViewModel: @unchecked Sendable {
             await MainActor.run {
                 self.currentHikerProfile = savedProfile
                 self.hikerWeightKg = savedProfile.weightKg
-                self.activeRole = (savedProfile.role.uppercased() == "G") ? .guia : .visor
+                self.minimumRouteDistanceKm = RoleHierarchy.getEffectiveMinRouteDistanceKm(
+                    rol: savedProfile.role,
+                    profileMinLongitud: savedProfile.minimoLongitud
+                )
+                self.activeRole = RoleHierarchy.canCreateRoutes(savedProfile.role) ? .guia : .visor
                 self.isShowingSenderistaRegistration = false
                 self.isRegistrationMandatory = false
                 self.syncAgrupacionLogo(idAgrupacion: savedProfile.idAgrupacion)
@@ -1480,6 +1549,128 @@ public final class MainViewModel: @unchecked Sendable {
             }
         } catch {
             print("❌ [SwiftData] Error guardando perfil: \(error)")
+        }
+    }
+    
+    // MARK: - Validación de Cuota y Borrado por Rol (1:1 Android RoleHierarchy)
+    
+    private func phonesMatch(_ phone1: String, _ phone2: String) -> Bool {
+        let p1 = phone1.trimmingCharacters(in: .whitespacesAndNewlines)
+        let p2 = phone2.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !p1.isEmpty && !p2.isEmpty else { return false }
+        if p1 == p2 { return true }
+        let d1 = p1.filter { $0.isNumber }
+        let d2 = p2.filter { $0.isNumber }
+        if d1.count >= 10 && d2.count >= 10 {
+            return d1.suffix(10) == d2.suffix(10)
+        }
+        return !d1.isEmpty && d1 == d2
+    }
+    
+    /// Valida si el senderista actual puede crear una nueva ruta considerando su rol y cuota (1:1 Android RutasViewModel.validateCanCreateNewRoute)
+    public func validateCanCreateNewRoute() async -> (allowed: Bool, reason: String?) {
+        guard let profile = currentHikerProfile else {
+            return (false, "Por favor, registra primero tu perfil de senderista.")
+        }
+        
+        if RoleHierarchy.canCreateRoutes(profile.role) {
+            return (true, nil)
+        }
+        
+        let userPhone = profile.phone.trimmingCharacters(in: .whitespacesAndNewlines)
+        let userEmail = profile.email.trimmingCharacters(in: .whitespacesAndNewlines)
+        let localRoutes: [Route]
+        if let repo = rutasRepository, let all = try? await repo.getAllRoutes() {
+            localRoutes = all
+        } else {
+            localRoutes = availableLocalRoutes
+        }
+        
+        let localOwnIds = Set(localRoutes.filter { $0.isOwnRoute(userPhone: userPhone) }.map { $0.id })
+        var totalOwnCount = localOwnIds.count
+        
+        if totalOwnCount < RoleHierarchy.maxRutasSenderista {
+            do {
+                let cloudRoutes = try await CloudSyncService.shared.fetchCloudRoutes()
+                let cloudOwnIds = Set(cloudRoutes.filter { route in
+                    let cPhone = route.creatorPhone.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let cEmail = route.creatorEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let phoneHit = !cPhone.isEmpty && phonesMatch(cPhone, userPhone)
+                    let emailHit = !cEmail.isEmpty && cEmail.caseInsensitiveCompare(userEmail) == .orderedSame
+                    return phoneHit || emailHit
+                }.map { $0.id })
+                totalOwnCount = localOwnIds.union(cloudOwnIds).count
+            } catch {
+                print("⚠️ [RoleHierarchy] validateCanCreateNewRoute: no se pudo consultar conteo en nube, usando conteo local (\(totalOwnCount)): \(error.localizedDescription)")
+            }
+        }
+        
+        if !RoleHierarchy.canCreateRouteWithQuota(rol: profile.role, currentOwnRoutesCount: totalOwnCount) {
+            let maxRutas = RoleHierarchy.maxRutasSenderista
+            return (false, "Como Senderista puedes registrar hasta \(maxRutas) rutas promocionales (ya tienes \(totalOwnCount)). ¡Solicita el rol de Guía para registrar rutas sin límite!")
+        }
+        
+        return (true, nil)
+    }
+    
+    /// Abre el formulario de Nueva Ruta previa validación de cuota/rol (1:1 Android MainScreen onAddRutaClick)
+    @MainActor
+    public func requestOpenNewRouteSheet() async {
+        let result = await validateCanCreateNewRoute()
+        if result.allowed {
+            self.isShowingNewRouteSheet = true
+        } else {
+            self.routeQuotaAlertMessage = result.reason ?? "No puedes agregar más rutas."
+            self.isShowingRouteQuotaAlert = true
+        }
+    }
+    
+    /// Elimina una ruta local (y de la nube si es propia), bloqueando el borrado de rutas propias finalizadas para rol 'S' (1:1 Android RutasViewModel.deleteRuta)
+    @MainActor
+    public func deleteLocalRoute(_ route: Route) async -> (deleted: Bool, message: String?) {
+        guard let repo = rutasRepository else { return (false, nil) }
+        let userPhone = currentHikerProfile?.phone ?? ""
+        let isOwnRoute = route.isOwnRoute(userPhone: userPhone)
+        
+        let points = (try? await repo.getPoints(forRouteId: route.id)) ?? []
+        let hasEndTime = !(route.endTime?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        let hasEndPoint = points.contains(where: { $0.isRouteEnd })
+        let isFinalized = hasEndTime || hasEndPoint || route.syncTimestamp > 0
+        
+        if isOwnRoute && isFinalized && !RoleHierarchy.canDeleteOwnFinalizedRoute(currentHikerProfile?.role) {
+            return (false, "Una vez registrada, tu ruta de Senderista no se puede eliminar.")
+        }
+        
+        do {
+            try await repo.deleteRoute(byId: route.id)
+            if activeRoute?.id == route.id {
+                clearActiveRoute()
+            }
+            availableLocalRoutes.removeAll { $0.id == route.id }
+            
+            if isOwnRoute, let profile = currentHikerProfile {
+                let routeId = route.id
+                Task.detached(priority: .background) {
+                    try? await CloudSyncService.shared.deleteRouteFromCloud(
+                        routeId: routeId,
+                        creatorEmail: profile.email,
+                        creatorPhone: profile.phone,
+                        rol: profile.role
+                    )
+                }
+            }
+            
+            let fm = FileManager.default
+            for pt in points {
+                if let path = pt.photoUrl, !path.isEmpty, !path.hasPrefix("http"), fm.fileExists(atPath: path) {
+                    try? fm.removeItem(atPath: path)
+                }
+            }
+            
+            return (true, nil)
+        } catch {
+            print("❌ [SwiftData] Error eliminando ruta \(route.id): \(error)")
+            return (false, "No se pudo eliminar la ruta: \(error.localizedDescription)")
         }
     }
     

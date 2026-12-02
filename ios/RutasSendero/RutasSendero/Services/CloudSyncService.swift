@@ -458,8 +458,8 @@ public final class CloudSyncService: @unchecked Sendable {
     
     private func mapJsonToProfile(_ obj: [String: Any]) -> HikerProfile {
         let email = obj["email"] as? String ?? ""
-        let rolRaw = obj["rol"] as? String ?? "S"
-        let rol = rolRaw.uppercased() == "G" ? "G" : rolRaw.uppercased()
+        let rolRaw = (obj["rol"] as? String ?? "S").trimmingCharacters(in: .whitespacesAndNewlines)
+        let rol = rolRaw.isEmpty ? "S" : rolRaw.uppercased()
         let telefono = obj["telefono"] as? String ?? ""
         let nombre = obj["nombre"] as? String ?? ""
         let sexo = obj["sexo"] as? String ?? "M"
@@ -491,7 +491,10 @@ public final class CloudSyncService: @unchecked Sendable {
         let seguro = obj["seguro_medico"] as? String
         let nivel = obj["nivel_senderista"] as? String ?? "principiante"
         let beacon = obj["id_beacon"] as? String
-        let minLong = obj["minimo_longitud"] as? Double ?? 4.0
+        let defaultMinLong = RoleHierarchy.canCreateRoutes(rol)
+            ? RoleHierarchy.minDistanciaKmDefaultGuia
+            : RoleHierarchy.minDistanciaKmSenderista
+        let minLong = obj["minimo_longitud"] as? Double ?? defaultMinLong
         let codigoConfianza = obj["codigo_confianza"] as? String
         let peso = obj["peso"] as? Double ?? 70.0
         let idAgrupacion = obj["id_agrupacion"] as? String
@@ -664,6 +667,35 @@ public final class CloudSyncService: @unchecked Sendable {
         }
         
         print("☁️ [CloudSync] Senderista \(profile.email) sincronizado exitosamente con PostgREST en la nube.")
+    }
+    
+    // MARK: - Eliminar Ruta Propia en PostgREST (1:1 Android CloudSyncManager.deleteRouteFromCloud)
+    public func deleteRouteFromCloud(routeId: String, creatorEmail: String, creatorPhone: String = "", rol: String = "S") async throws {
+        let cleanId = routeId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanEmail = creatorEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanPhone = creatorPhone.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanId.isEmpty,
+              let encodedId = cleanId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let encodedEmail = cleanEmail.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else {
+            throw URLError(.badURL)
+        }
+        
+        let query: String
+        if !cleanPhone.isEmpty, let encodedPhone = cleanPhone.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+            query = "rutas?id=eq.\(encodedId)&or=(email_creador.eq.\(encodedEmail),telefono_creador.eq.\(encodedPhone))"
+        } else {
+            query = "rutas?id=eq.\(encodedId)&email_creador=eq.\(encodedEmail)"
+        }
+        guard let url = URL(string: "\(baseUrl)/\(query)") else {
+            throw URLError(.badURL)
+        }
+        let token = generateJwtToken(email: cleanEmail, telefono: cleanPhone, rol: rol)
+        let (_, httpResponse) = try await executeDelete(url: url, token: token)
+        guard (200...299).contains(httpResponse.statusCode) else {
+            print("⚠️ [CloudSync] Error eliminando ruta \(cleanId) en PostgREST (HTTP \(httpResponse.statusCode))")
+            throw URLError(.badServerResponse)
+        }
+        print("☁️ [CloudSync] Ruta \(cleanId) eliminada de PostgREST.")
     }
 
     // MARK: - 1. Consultar Catálogo de Rutas en la Nube

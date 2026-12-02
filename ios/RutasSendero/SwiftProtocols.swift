@@ -182,6 +182,89 @@ public struct Agrupacion: Identifiable, Codable, Sendable, Hashable {
     ]
 }
 
+// MARK: - Jerarquía de Roles del Ecosistema Sendero (1:1 Android RoleHierarchy.kt)
+
+public enum RoleHierarchy {
+    public static let rolOwner = "O"
+    public static let rolAdmin = "A"
+    public static let rolGuia = "G"
+    public static let rolSenderista = "S"
+    
+    /// Máximo de rutas propias que un Senderista ('S') puede registrar de forma promocional.
+    public static let maxRutasSenderista = 2
+    
+    /// Distancia mínima en km relajada para las rutas promocionales de un Senderista ('S').
+    public static let minDistanciaKmSenderista: Double = 3.0
+    
+    /// Distancia mínima por defecto en km para Guías ('G', 'A', 'O') cuando no hay otra en su perfil.
+    public static let minDistanciaKmDefaultGuia: Double = 4.0
+    
+    /// Nivel numérico de jerarquía (a mayor número, mayor privilegio).
+    public static func getLevel(_ rol: String?) -> Int {
+        switch rol?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
+        case rolOwner: return 4
+        case rolAdmin: return 3
+        case rolGuia: return 2
+        case rolSenderista: return 1
+        default: return 1
+        }
+    }
+    
+    /// Determina si el rol tiene privilegios completos de Guía o superior (G, A, O)
+    /// para crear rutas de manera ilimitada y borrarlas.
+    public static func canCreateRoutes(_ rol: String?) -> Bool {
+        getLevel(rol) >= 2
+    }
+    
+    /// Determina si el usuario puede iniciar el registro de una nueva ruta considerando su cuota:
+    /// - Guía / Admin / Dueño (G, A, O): ilimitadas.
+    /// - Senderista (S): hasta `maxRutasSenderista` (2) rutas propias.
+    public static func canCreateRouteWithQuota(rol: String?, currentOwnRoutesCount: Int) -> Bool {
+        if canCreateRoutes(rol) {
+            return true
+        }
+        return currentOwnRoutesCount < maxRutasSenderista
+    }
+    
+    /// Determina si el usuario puede borrar una ruta propia una vez finalizada/registrada:
+    /// - Guía / Admin / Dueño (G, A, O): sí pueden borrarla.
+    /// - Senderista (S): NO puede borrarla una vez registrada.
+    public static func canDeleteOwnFinalizedRoute(_ rol: String?) -> Bool {
+        canCreateRoutes(rol)
+    }
+    
+    /// Calcula la distancia mínima requerida (en km) para finalizar el registro de una ruta:
+    /// - Guía / Admin / Dueño (G, A, O): usa `minimoLongitud` de su perfil (por defecto 4.0 km).
+    /// - Senderista (S): se relaja a 3.0 km (o menor si su perfil tuviera un valor aún más bajo).
+    public static func getEffectiveMinRouteDistanceKm(rol: String?, profileMinLongitud: Double?) -> Double {
+        if canCreateRoutes(rol) {
+            return profileMinLongitud ?? minDistanciaKmDefaultGuia
+        }
+        return min(profileMinLongitud ?? minDistanciaKmSenderista, minDistanciaKmSenderista)
+    }
+    
+    /// Determina si el rol tiene privilegios de Administrador o superior (A, O).
+    public static func canManageInvitations(_ rol: String?) -> Bool {
+        getLevel(rol) >= 3
+    }
+    
+    /// Determina si el rol tiene privilegios de Dueño / Superadmin (O).
+    public static func isOwner(_ rol: String?) -> Bool {
+        getLevel(rol) >= 4
+    }
+    
+    /// Retorna una etiqueta descriptiva y amigable del rol.
+    public static func getRoleName(_ rol: String?) -> String {
+        switch rol?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
+        case rolOwner: return "Dueño (O)"
+        case rolAdmin: return "Administrador (A)"
+        case rolGuia: return "Guía (G)"
+        case rolSenderista: return "Senderista (S)"
+        default: return "Senderista (S)"
+        }
+    }
+}
+
 public struct HikerProfile: Identifiable, Codable, Sendable {
     public var id: String { email }
     public var email: String
@@ -245,7 +328,7 @@ public struct HikerProfile: Identifiable, Codable, Sendable {
         email: String,
         name: String,
         phone: String,
-        role: String = "G",
+        role: String = "S",
         sexo: String = "M",
         fechaNacimiento: String = "01/01/2000",
         idAgrupacion: String? = nil,

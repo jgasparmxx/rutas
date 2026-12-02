@@ -407,6 +407,17 @@ public final class MainViewModel: @unchecked Sendable {
     
     public var agrupacionLogoImage: UIImage? = nil
     public var agrupacionLogoData: Data? = nil
+    public var agrupacionFrase: String? = nil
+    
+    @ObservationIgnored
+    private var activeAgrupacionSyncId: String? = nil
+    
+    public var portadaFrase: String {
+        if let clean = agrupacionFrase?.trimmingCharacters(in: .whitespacesAndNewlines), !clean.isEmpty {
+            return clean
+        }
+        return "Rutas con Amigos"
+    }
     
     public var isRegistrationMandatory: Bool = false
     public var isShowingFinishRouteConfirm: Bool = false
@@ -1317,20 +1328,45 @@ public final class MainViewModel: @unchecked Sendable {
         }
     }
     
-    /// Sincroniza y descarga el logo de la agrupación desde PostgREST en la nube (1:1 Android)
+    /// Sincroniza y descarga el logo y la frase de la agrupación desde PostgREST en la nube (1:1 Android)
     public func syncAgrupacionLogo(idAgrupacion: String? = nil) {
         let id = (idAgrupacion ?? currentHikerProfile?.idAgrupacion ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !id.isEmpty, id != "@&" else {
+            self.activeAgrupacionSyncId = nil
             self.agrupacionLogoImage = nil
             self.agrupacionLogoData = nil
+            self.agrupacionFrase = nil
             return
+        }
+        
+        let normalizedId = id.lowercased()
+        self.activeAgrupacionSyncId = normalizedId
+        
+        // 1. Cargar de inmediato la frase en caché desde UserDefaults y refrescar desde PostgREST
+        let fraseCacheKey = "tekins_agrupacion_frase_\(normalizedId)"
+        let cachedFrase = UserDefaults.standard.string(forKey: fraseCacheKey)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.agrupacionFrase = (cachedFrase?.isEmpty == false) ? cachedFrase : nil
+        
+        Task {
+            let result = await CloudSyncService.shared.fetchAgrupacionFrase(idAgrupacion: id)
+            if result.fetched {
+                if let cleanFrase = result.frase, !cleanFrase.isEmpty {
+                    UserDefaults.standard.set(cleanFrase, forKey: fraseCacheKey)
+                } else {
+                    UserDefaults.standard.removeObject(forKey: fraseCacheKey)
+                }
+                await MainActor.run {
+                    guard self.activeAgrupacionSyncId == normalizedId else { return }
+                    self.agrupacionFrase = result.frase
+                }
+            }
         }
         
         let fileManager = FileManager.default
         let cacheDir = fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first
-        let localFile = cacheDir?.appendingPathComponent("logo_agrupacion_\(id.lowercased()).png")
+        let localFile = cacheDir?.appendingPathComponent("logo_agrupacion_\(normalizedId).png")
         
-        // 1. Revisar si ya está en caché local
+        // 2. Revisar si ya está en caché local
         if let path = localFile?.path, fileManager.fileExists(atPath: path),
            let data = try? Data(contentsOf: localFile!),
            let img = UIImage(data: data) {
@@ -1339,7 +1375,7 @@ public final class MainViewModel: @unchecked Sendable {
             return
         }
         
-        // 2. Descargar de PostgREST
+        // 3. Descargar de PostgREST
         Task {
             if let data = await CloudSyncService.shared.fetchAgrupacionLogo(idAgrupacion: id) {
                 if let fileUrl = localFile {
@@ -1347,6 +1383,7 @@ public final class MainViewModel: @unchecked Sendable {
                 }
                 if let img = UIImage(data: data) {
                     await MainActor.run {
+                        guard self.activeAgrupacionSyncId == normalizedId else { return }
                         self.agrupacionLogoData = data
                         self.agrupacionLogoImage = img
                         print("☁️ [Agrupación] Logo descargado y guardado para '\(id)'")

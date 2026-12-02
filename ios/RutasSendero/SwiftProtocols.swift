@@ -168,10 +168,12 @@ public struct Agrupacion: Identifiable, Codable, Sendable, Hashable {
     public var id: String { idAgrupacion }
     public let idAgrupacion: String
     public let nombre: String
+    public let frase: String?
     
-    public init(idAgrupacion: String, nombre: String) {
+    public init(idAgrupacion: String, nombre: String, frase: String? = nil) {
         self.idAgrupacion = idAgrupacion
         self.nombre = nombre
+        self.frase = frase
     }
     
     public static let defaultAgrupaciones: [Agrupacion] = [

@@ -55,8 +55,13 @@ public struct PortadaView: View {
             if viewModel.activeRole != .guia && viewModel.activeRole != .visor {
                 viewModel.activeRole = .visor
             }
-            let agru = (viewModel.currentHikerProfile?.idAgrupacion?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty || $0 == "@&" ? nil : $0 }
-            viewModel.syncAgrupacionLogo(idAgrupacion: agru)
+            if let profile = viewModel.currentHikerProfile {
+                let agru = profile.idAgrupacion?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let cleanAgru = (agru?.isEmpty == false && agru != "@&") ? agru : nil
+                viewModel.syncAgrupacionLogo(idAgrupacion: cleanAgru)
+            } else {
+                viewModel.syncAgrupacionLogo(idAgrupacion: "MH")
+            }
         }
     }
     
@@ -121,28 +126,17 @@ public struct PortadaView: View {
     // MARK: - Estado Inicial de Portada (Logo y Textos 1:1 Android)
     @ViewBuilder
     private var emptyStatePortada: some View {
-        let hasAgrupacionLogo = (viewModel.agrupacionLogoImage != nil)
-        
-        ZStack(alignment: .topLeading) {
-            // Renglón superior: Logo de la app pegado a la izquierda y frase 'RUTA CON AMIGOS' a su derecha (1:1 Android)
-            if hasAgrupacionLogo {
-                HStack(alignment: .center, spacing: 8) {
-                    Image("LogoSenderismo")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 145, height: 81.5)
-                    
-                    Text("RUTA CON AMIGOS")
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(Color(red: 21/255, green: 128/255, blue: 61/255)) // Green 700 (0xFF15803D 1:1 Android)
-                        .kerning(0.5)
-                    
-                    Spacer()
-                }
-                .padding(.top, 4)
-                .padding(.leading, 4)
-                .padding(.trailing, 12)
-            }
+        ZStack(alignment: .top) {
+            // Renglón superior: frase de la agrupación o "Rutas con Amigos" por defecto (1:1 Android)
+            Text(viewModel.portadaFrase)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(Color(red: 21/255, green: 128/255, blue: 61/255)) // Green 700 (0xFF15803D 1:1 Android)
+                .kerning(0.3)
+                .frame(maxWidth: .infinity)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .padding(.top, 8)
+                .padding(.horizontal, 16)
             
             // Logo de la agrupación con la frase: desplazados más hacia abajo en la pantalla (1:1 Android)
             VStack(spacing: 0) {
@@ -177,7 +171,7 @@ public struct PortadaView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 24)
-            .padding(.top, hasAgrupacionLogo ? 105 : 10)
+            .padding(.top, 36)
             .padding(.bottom, 45)
             .frame(maxHeight: .infinity, alignment: .center)
         }

@@ -95,13 +95,25 @@ public struct HeaderBarView: View {
             } label: {
                 ZStack {
                     Circle()
-                        .fill(viewModel.showMapScreen ? AppTheme.cardMuted.opacity(0.8) : Color.white.opacity(0.65))
-                        .frame(width: 38, height: 38)
+                        .fill(Color.white.opacity(0.85))
+                        .frame(width: 42, height: 42)
                     
-                    Image(systemName: "mountain.2.fill")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(viewModel.showMapScreen ? AppTheme.accent : AppTheme.primary)
+                    Image("LogoSenderismoMenu")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 34, height: 34)
                 }
+                .frame(width: 42, height: 42)
+                .clipShape(Circle())
+                .overlay(
+                    Circle()
+                        .stroke(
+                            viewModel.showMapScreen
+                                ? AppTheme.cardBorder
+                                : AppTheme.headerBorderColor(for: viewModel.activeRole),
+                            lineWidth: 1
+                        )
+                )
             }
             .buttonStyle(.plain)
             

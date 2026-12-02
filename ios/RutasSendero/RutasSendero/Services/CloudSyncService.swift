@@ -247,13 +247,18 @@ public final class CloudSyncService: @unchecked Sendable {
 
     // MARK: - Descargar Agrupaciones de PostgREST
     public func fetchAgrupaciones() async -> [Agrupacion] {
-        let endpoint = "\(baseUrl)/agrupaciones?select=id_agrupacion,nombre&order=nombre.asc"
-        guard let url = URL(string: endpoint) else {
+        let primaryEndpoint = "\(baseUrl)/agrupaciones?select=id_agrupacion,nombre,frase&order=nombre.asc"
+        let fallbackEndpoint = "\(baseUrl)/agrupaciones?select=id_agrupacion,nombre&order=nombre.asc"
+        guard let primaryUrl = URL(string: primaryEndpoint) else {
             return Agrupacion.defaultAgrupaciones
         }
         
         do {
-            let (data, httpResponse) = try await executeGet(url: url)
+            var (data, httpResponse) = try await executeGet(url: primaryUrl)
+            if !(200...299).contains(httpResponse.statusCode),
+               let fallbackUrl = URL(string: fallbackEndpoint) {
+                (data, httpResponse) = try await executeGet(url: fallbackUrl)
+            }
             guard (200...299).contains(httpResponse.statusCode) else {
                 return Agrupacion.defaultAgrupaciones
             }
@@ -265,14 +270,43 @@ public final class CloudSyncService: @unchecked Sendable {
             for item in list {
                 let id = (item["id_agrupacion"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 let nombre = (item["nombre"] as? String ?? id).trimmingCharacters(in: .whitespacesAndNewlines)
+                let rawFrase = (item["frase"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let frase = (rawFrase?.isEmpty == false) ? rawFrase : nil
                 if !id.isEmpty {
-                    agrupaciones.append(Agrupacion(idAgrupacion: id, nombre: nombre))
+                    agrupaciones.append(Agrupacion(idAgrupacion: id, nombre: nombre, frase: frase))
                 }
             }
             return agrupaciones.isEmpty ? Agrupacion.defaultAgrupaciones : agrupaciones
         } catch {
             print("⚠️ [CloudSync] Error descargando agrupaciones: \(error.localizedDescription). Usando predeterminadas.")
             return Agrupacion.defaultAgrupaciones
+        }
+    }
+    
+    // MARK: - Descargar Frase de Agrupación de PostgREST
+    public func fetchAgrupacionFrase(idAgrupacion: String) async -> (fetched: Bool, frase: String?) {
+        let cleanId = idAgrupacion.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanId.isEmpty, cleanId != "@&",
+              let encodedId = cleanId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let url = URL(string: "\(baseUrl)/agrupaciones?select=id_agrupacion,frase&id_agrupacion=eq.\(encodedId)") else {
+            return (false, nil)
+        }
+        
+        do {
+            let token = generateJwtToken(idAgrupacion: cleanId)
+            let (data, httpResponse) = try await executeGet(url: url, token: token)
+            guard (200...299).contains(httpResponse.statusCode) else {
+                return (false, nil)
+            }
+            guard let list = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+                return (false, nil)
+            }
+            let rawFrase = (list.first?["frase"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let cleanFrase = (rawFrase?.isEmpty == false) ? rawFrase : nil
+            return (true, cleanFrase)
+        } catch {
+            print("⚠️ [CloudSync] Error descargando frase para agrupación \(cleanId): \(error.localizedDescription)")
+            return (false, nil)
         }
     }
     
